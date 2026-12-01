@@ -1,0 +1,79 @@
+# PikaReader config file. See README.md and "Gory Details.md" for every option.
+# The basic settings and the readers can also be changed on the web UI's
+# Settings page (http://<this unit>:8080/settings/).
+# Stop PikaReader before editing this file and start it again afterwards.
+# PikaReader only writes to this file to fill in a missing setting (such as
+# UnitID on the first run). Comments on the lines above a setting are kept.
+# The reader profile and whether the readers are reading are kept in
+# .PikaReaderState.toml, next to this file.
+#
+# The config file version. Set by PikaReader.
+Version = "1.0"
+
+# The name this unit reports to the timing app. Left blank, PikaReader fills
+# in the computer's hostname (without .local) on the first start.
+UnitID = ""
+
+# AUTO uses the system timezone. Or set a zone ID such as "America/Chicago",
+# or an offset such as "-06:00". Anything other than AUTO replaces the system
+# timezone for PikaReader (read times and log times) without changing the
+# computer's own setting. Takes effect when PikaReader restarts.
+Timezone = "AUTO"
+
+# How tag chips are reported: "Decimal" or "Hex".
+ChipFormat = "Decimal"
+
+# Optional path of a file that PikaReader writes its status to every second.
+# Leave it empty to turn it off.
+StatusFile = ""
+
+[Web]
+# The web UI and API port.
+Port = 8080
+
+[DB]
+# Days of tag reads to keep. PikaReader adds the read directory ("Path") on
+# the first run: ~/.PikaReader, or the -DDB=<path> setting.
+Retention = 180
+
+# Send reads and status to a PikaRelay server every 5 seconds and take
+# commands (start, rewind, change profile) from it. Can also be set on the
+# Settings page, where changes take effect right away.
+[Remote]
+Enabled = false
+# Where PikaRelay is installed, e.g. "https://relay.example.com", or
+# "https://example.com/relay/index.php" if its web server doesn't rewrite URLs.
+URL = ""
+# A reader API key and its secret from the relay's Admin page (secure mode).
+# Leave both blank for an insecure relay.
+Key = ""
+Secret = ""
+
+# Add one [[Reader.Readers]] section per reader, each with a unique Index.
+# Type is IMPINJ or ZEBRA. Everything except Index, Type and IP is optional.
+# The reader profile (start_mats, finish_mats, ...) is picked in the web UI
+# and saved in .PikaReaderState.toml.
+[Reader]
+# "Auto" uses the region each reader reports. Or fcc, global_other, etsi_lb,
+# etsi_hb or japan.
+Region = "Auto"
+
+# How reads are de-duplicated: READER, BOX or ANTENNA.
+# For a different Finish Mats read window (default 2 s), add
+# "Finish Mats Gating" = 3
+"Gating Style" = "READER"
+
+[[Reader.Readers]]
+Index = 1
+Type = "IMPINJ"
+IP = "192.0.2.10"
+
+# Low, Medium, High or Max.
+# Other options (see "Gory Details.md"):
+# TLS = true
+# Port = 5084
+# Clock = "NTP"
+# Model = "FX9600"     (Zebra only)
+# "Antenna Config" = { 4 = "Disabled" }
+# Profiles = { finish_side_panels = { "Tag Population" = 64 } }
+"Power Level" = "High"

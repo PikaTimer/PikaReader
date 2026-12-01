@@ -27,9 +27,25 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
             <level>INFO</level>
         </filter>
     </appender>
-    <appender name="DebugLogHolder" class="com.pikatimer.pikareader.util.DebugLogHolder"/>
+    <!-- Log file: override with -DPIKAREADER_LOG=/path/to/file.log
+         A new file is started on each run; the last 5 runs are kept
+         (pikareader.log plus pikareader.log.1 through .4) -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${PIKAREADER_LOG:-${java.io.tmpdir}/pikareader.log}</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+            <fileNamePattern>${PIKAREADER_LOG:-${java.io.tmpdir}/pikareader.log}.%i</fileNamePattern>
+            <minIndex>1</minIndex>
+            <maxIndex>4</maxIndex>
+        </rollingPolicy>
+        <triggeringPolicy class="org.pikatimer.pikareader.util.StartupTriggeringPolicy"/>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{50} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <appender name="DebugLogHolder" class="org.pikatimer.pikareader.util.DebugLogHolder"/>
     <root level="info">
         <appender-ref ref="STDOUT" />
+        <appender-ref ref="FILE" />
         <appender-ref ref="DebugLogHolder" />
     </root>
     
@@ -37,7 +53,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     <logger name="org.eclipse" level="WARN" />
     <logger name="io.javalin" level="WARN" />
 
-    <logger name="com.pikatimer" level="debug" />
+    <!-- INFO keeps race-day logging off the SD card. For debug logging, copy
+         this file out of the jar, change the level and run with
+         -Dlogback.configurationFile=/path/to/logback.xml (scan="true" then
+         picks up later edits to that file without a restart). -->
+    <logger name="org.pikatimer" level="info" />
     
 </configuration>
 
