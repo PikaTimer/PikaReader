@@ -1,6 +1,6 @@
 {
   "schema_version": 4,
-  "updated": "2026-11-05",
+  "updated": "2026-12-27",
   "notes": "Baseline reader profiles for race timing, loaded by ProfileManager. Validate on hardware before race use. A reader's \"Profiles\" entry in the PikaReader config overrides these values.",
 
   "default_profile": "finish_mats",
@@ -310,6 +310,160 @@
           ]
         }
       }
+    },
+
+    "tsl_storm": {
+      "models": ["3113", "3115", "3117", "3119", "3417", "3419"],
+      "api": "tsl_storm_protocol",
+      "status": "Experimental. Written from the vendor's protocol documents and not yet validated on hardware.",
+      "mode_names": {
+        "344": "M4, 640 kHz, Tari 7.5 us",
+        "345": "M4, 640 kHz, Tari 7.5 us, PIE 1.5",
+        "241": "M4, 320 kHz, Tari 20 us",
+        "244": "M4, 250 kHz, Tari 20 us",
+        "285": "M8, 160 kHz, Tari 20 us"
+      },
+      "mode_selection": "rf_mode is an ordered candidate list: apply the first mode the module accepts. unknown_region is the table used when the region isn't known; its modes are allowed everywhere.",
+      "mode_notes": "The module only allows 344 and 345 in FCC and ETSI upper band, and not on the 3113 (E310).",
+      "unknown_region": "etsi_lb",
+      "inventory": {
+        "dwell_ms": 100,
+        "single_antenna_dwell_ms": 5000,
+        "min_q": 0,
+        "max_q": 15,
+        "min_q_cycles": 2,
+        "max_queries_since_epc": 16,
+        "probe_ms": 20,
+        "probe_power_dbm": 15
+      },
+      "inventory_notes": "Dual target. dwell_ms is per antenna. The Q settings are the ones in TSL's own Continuous Inventory example. The probe is a short, low power round that checks for an antenna.",
+      "region_tables": [
+        {
+          "applies_to": ["fcc", "global_other", "etsi_hb", "japan"],
+          "roles": {
+            "start_mats": { "rf_mode": [344, 345, 241, 285] },
+            "finish_mats": { "rf_mode": [344, 345, 241, 285] },
+            "finish_side_panels": { "rf_mode": [241, 244, 285] },
+            "start_side_panels": { "rf_mode": [244, 241, 285] },
+            "split_side_panels": { "rf_mode": [241, 244, 285] }
+          }
+        },
+        {
+          "applies_to": ["etsi_lb"],
+          "roles": {
+            "start_mats": { "rf_mode": [241, 285] },
+            "finish_mats": { "rf_mode": [241, 285] },
+            "finish_side_panels": { "rf_mode": [241, 285] },
+            "start_side_panels": { "rf_mode": [241, 285] },
+            "split_side_panels": { "rf_mode": [241, 285] }
+          }
+        }
+      ]
+    },
+
+    "thingmagic_m7e": {
+      "models": ["m7e_pico", "m7e_deka", "m7e_hecto", "m7e_mega", "m7e_tera"],
+      "api": "thingmagic_serial",
+      "status": "Experimental. Written from the vendor's protocol documents and not yet validated on hardware.",
+      "mode_names": {
+        "344": "M4, 640 kHz, Tari 7.5 us",
+        "241": "M4, 320 kHz, Tari 20 us",
+        "244": "M4, 250 kHz, Tari 20 us",
+        "285": "M8, 160 kHz, Tari 20 us"
+      },
+      "mode_selection": "rf_mode is an ordered candidate list: apply the first mode the module accepts. unknown_region is the table used when the region isn't known; its modes are allowed everywhere.",
+      "unknown_region": "etsi_lb",
+      "inventory": { "on_time_ms": 250 },
+      "inventory_notes": "Continuous reading, target A then B, dynamic Q. on_time_ms is MercuryAPI's default search cycle.",
+      "region_tables": [
+        {
+          "applies_to": ["fcc", "global_other", "etsi_hb", "japan"],
+          "roles": {
+            "start_mats": { "rf_mode": [344, 241, 285] },
+            "finish_mats": { "rf_mode": [344, 241, 285] },
+            "finish_side_panels": { "rf_mode": [241, 244, 285] },
+            "start_side_panels": { "rf_mode": [244, 241, 285] },
+            "split_side_panels": { "rf_mode": [241, 244, 285] }
+          }
+        },
+        {
+          "applies_to": ["etsi_lb"],
+          "roles": {
+            "start_mats": { "rf_mode": [241, 285] },
+            "finish_mats": { "rf_mode": [241, 285] },
+            "finish_side_panels": { "rf_mode": [241, 285] },
+            "start_side_panels": { "rf_mode": [241, 285] },
+            "split_side_panels": { "rf_mode": [241, 285] }
+          }
+        }
+      ]
+    },
+
+    "thingmagic_m6e": {
+      "models": ["m6e", "m6e_i", "m6e_micro", "m6e_nano"],
+      "api": "thingmagic_serial",
+      "status": "Experimental. Written from the vendor's protocol documents and not yet validated on hardware.",
+      "mode_names": { "1": "M4, 250 kHz, Tari 25 us" },
+      "mode_selection": "These modules have no numbered modes. The numbers are PikaReader's own and stand for the settings in link_settings.",
+      "link_settings": {
+        "1": { "tag_encoding": 2, "blf": 0, "tari": 0 }
+      },
+      "link_settings_notes": "The values of the module's Gen2 parameters: tag_encoding 0 FM0, 1 M2, 2 M4, 3 M8; blf 0 250 kHz, 2 320 kHz, 4 640 kHz; tari 0 25 us, 1 12.5 us, 2 6.25 us.",
+      "unknown_region": "etsi_lb",
+      "inventory": { "on_time_ms": 250 },
+      "region_tables": [
+        {
+          "applies_to": ["fcc", "global_other", "etsi_lb", "etsi_hb", "japan"],
+          "roles": {
+            "start_mats": { "rf_mode": [1] },
+            "finish_mats": { "rf_mode": [1] },
+            "finish_side_panels": { "rf_mode": [1] },
+            "start_side_panels": { "rf_mode": [1] },
+            "split_side_panels": { "rf_mode": [1] }
+          }
+        }
+      ]
+    },
+
+    "chafon_e710": {
+      "models": ["cf-e710", "cf-e714", "cf-e718"],
+      "api": "chafon_uhfreader288",
+      "status": "Experimental. Written from the vendor's protocol documents and not yet validated on hardware.",
+      "mode_names": {
+        "53": "M4, 640 kHz, Tari 7.5 us",
+        "15": "M4, 640 kHz, Tari 7.5 us",
+        "5": "M4, 320 kHz, Tari 20 us",
+        "7": "M4, 250 kHz, Tari 20 us",
+        "13": "M8, 160 kHz, Tari 20 us"
+      },
+      "mode_selection": "rf_mode is an ordered candidate list: apply the first mode the module accepts. unknown_region is the table used when the region isn't known; its modes are allowed everywhere.",
+      "unknown_region": "etsi_lb",
+      "inventory": { "scan_time_100ms": 3, "max_power_dbm": 33 },
+      "inventory_notes": "One inventory per antenna and target (A, then B), each at most scan_time_100ms long. It ends sooner once the tags have been read.",
+      "rssi_offset_db": -129,
+      "rssi_notes": "The manual gives the RSSI as one byte with no unit. The offset only moves it to the range other readers report; it isn't a calibrated dBm.",
+      "region_tables": [
+        {
+          "applies_to": ["fcc", "global_other", "etsi_hb", "japan"],
+          "roles": {
+            "start_mats": { "rf_mode": [53, 15, 5, 13] },
+            "finish_mats": { "rf_mode": [53, 15, 5, 13] },
+            "finish_side_panels": { "rf_mode": [5, 7, 13] },
+            "start_side_panels": { "rf_mode": [7, 5, 13] },
+            "split_side_panels": { "rf_mode": [5, 7, 13] }
+          }
+        },
+        {
+          "applies_to": ["etsi_lb"],
+          "roles": {
+            "start_mats": { "rf_mode": [5, 13] },
+            "finish_mats": { "rf_mode": [5, 13] },
+            "finish_side_panels": { "rf_mode": [5, 13] },
+            "start_side_panels": { "rf_mode": [5, 13] },
+            "split_side_panels": { "rf_mode": [5, 13] }
+          }
+        }
+      ]
     }
   },
 

@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.pikatimer.pikareader.readers.ReaderGatingStyle;
@@ -35,7 +36,7 @@ import org.pikatimer.pikareader.tags.ReadFilterSettings;
 /**
  * The basic settings the web UI's settings page can change: the unit's name,
  * timezone, chip format and web port, the reader region and gating, and the
- * list of readers (type, IP, power level and clock).
+ * list of readers (type, IP or serial device, power level and clock).
  *
  * Everything else in the config (profile overrides, antenna config, TLS, ...)
  * is left as it is. The changes are saved to the config file and take effect
@@ -44,7 +45,8 @@ import org.pikatimer.pikareader.tags.ReadFilterSettings;
  * The settings are a flat JSONObject keyed by the config file's own names:
  * UnitID, Timezone, ChipFormat, Port, Region, "Gating Style",
  * "Finish Mats Gating" ("" when not set) and Readers, a list of
- * {Index, Type, IP, "Power Level", Clock}.
+ * {Index, Type, IP, Device, "Power Level", Clock}. Network readers have an IP
+ * and serial ones (see RFIDReader.usesSerialPort()) a Device; the other is "".
  */
 public final class BasicSettings {
 
@@ -59,6 +61,7 @@ public final class BasicSettings {
     public static final String INDEX = "Index";
     public static final String TYPE = "Type";
     public static final String IP = "IP";
+    public static final String DEVICE = "Device";
     public static final String POWER_LEVEL = "Power Level";
     public static final String CLOCK = "Clock";
 
@@ -66,8 +69,13 @@ public final class BasicSettings {
     public static final List<String> CLOCKS = List.of("Local", "NTP");
     public static final String AUTO_REGION = "Auto";
 
+    /** A device under /dev, e.g. /dev/ttyAMA4 or /dev/serial/by-id/usb-FTDI... */
+    private static final Pattern DEVICE_NAME = Pattern.compile("/dev/[A-Za-z0-9][A-Za-z0-9._:,+@/-]*");
+
     private static final int MAX_UNIT_ID = 64;
     private static final int MAX_HOST = 253;
+    // Linux's PATH_MAX is longer, but no serial port's name is
+    private static final int MAX_DEVICE = 255;
 
     private BasicSettings() {
     }
@@ -134,6 +142,7 @@ public final class BasicSettings {
         r.put(INDEX, rc.opt(INDEX));
         r.put(TYPE, rc.optString(TYPE));
         r.put(IP, rc.optString(IP));
+        r.put(DEVICE, rc.optString(DEVICE));
         r.put(POWER_LEVEL, choice(rc.optString(POWER_LEVEL), powerLevels(), ImpinjPowerLevels.HIGH.getLevel()));
         r.put(CLOCK, clock(rc.optString(CLOCK)));
         return r;
@@ -148,16 +157,18 @@ public final class BasicSettings {
      * @return what is wrong with them, empty if nothing is
      */
     public static List<String> validate(JSONObject in, JSONObject current, Set<String> readerTypes) {
-        return validate(in, current, readerTypes, false);
+        return validate(in, current, readerTypes, Set.of(), false);
     }
 
     /**
      * Check settings sent by the settings page.
      *
+     * @param serialTypes the readerTypes that are on a serial port
      * @param relayEnabled true if sending to PikaRelay is turned on, which
      * limits the Unit ID to the characters PikaRelay allows in a reader id
      */
-    public static List<String> validate(JSONObject in, JSONObject current, Set<String> readerTypes, boolean relayEnabled) {
+    public static List<String> validate(JSONObject in, JSONObject current, Set<String> readerTypes, Set<String> serialTypes,
+            boolean relayEnabled) {
         List<String> errors = new ArrayList<>();
 
         String unitId = in.optString(UNIT_ID).strip();
@@ -208,6 +219,7 @@ public final class BasicSettings {
         }
         Map<Integer, JSONObject> currentReaders = byIndex(current.optJSONArray(READERS, new JSONArray()));
         Set<Integer> indexes = new HashSet<>();
+        Set<String> devices = new HashSet<>();
         for (int i = 0; i < readers.length(); i++) {
             JSONObject r = readers.optJSONObject(i);
             if (r == null) {
@@ -224,11 +236,22 @@ public final class BasicSettings {
             if (!readerTypes.contains(r.optString(TYPE))) {
                 errors.add(name + ": the type must be one of " + String.join(", ", readerTypes.stream().sorted().toList()));
             }
-            String ip = r.optString(IP).strip();
-            if (ip.isEmpty()) {
-                errors.add(name + ": the IP address is required");
-            } else if (ip.chars().anyMatch(Character::isWhitespace) || ip.length() > MAX_HOST) {
-                errors.add(name + ": '" + ip + "' isn't an IP address or hostname");
+            if (serialTypes.contains(r.optString(TYPE))) {
+                String device = r.optString(DEVICE).strip();
+                if (device.isEmpty()) {
+                    errors.add(name + ": the serial device is required");
+                } else if (!DEVICE_NAME.matcher(device).matches() || device.contains("/../") || device.length() > MAX_DEVICE) {
+                    errors.add(name + ": '" + device + "' isn't a serial device such as /dev/ttyAMA4");
+                } else if (!devices.add(device)) {
+                    errors.add(name + ": more than one reader uses " + device);
+                }
+            } else {
+                String ip = r.optString(IP).strip();
+                if (ip.isEmpty()) {
+                    errors.add(name + ": the IP address is required");
+                } else if (ip.chars().anyMatch(Character::isWhitespace) || ip.length() > MAX_HOST) {
+                    errors.add(name + ": '" + ip + "' isn't an IP address or hostname");
+                }
             }
             // A value set by hand in the file (e.g. a Zebra dBm) may be kept
             String power = r.optString(POWER_LEVEL);
@@ -295,12 +318,25 @@ public final class BasicSettings {
             JSONObject wasBasic = was == null ? new JSONObject() : readReader(was);
             rc.put(INDEX, index);
             putIfChanged(rc, TYPE, r.optString(TYPE), wasBasic);
-            putIfChanged(rc, IP, r.optString(IP).strip(), wasBasic);
+            putAddress(rc, IP, r, wasBasic);
+            putAddress(rc, DEVICE, r, wasBasic);
             putIfChanged(rc, POWER_LEVEL, r.optString(POWER_LEVEL), wasBasic);
-            putIfChanged(rc, CLOCK, r.optString(CLOCK), wasBasic);
+            if (!rc.has(DEVICE)) { // serial readers have no clock to set
+                putIfChanged(rc, CLOCK, r.optString(CLOCK), wasBasic);
+            }
             readers.put(rc);
         }
         reader.put(READERS, readers);
+    }
+
+    /** Save an IP or Device, or remove it once it is blank (the reader's type changed). */
+    private static void putAddress(JSONObject rc, String key, JSONObject r, JSONObject wasBasic) {
+        String value = r.optString(key).strip();
+        if (value.isEmpty()) {
+            rc.remove(key);
+        } else {
+            putIfChanged(rc, key, value, wasBasic);
+        }
     }
 
     private static void putIfChanged(JSONObject target, String key, String value, JSONObject current) {

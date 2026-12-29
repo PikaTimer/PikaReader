@@ -69,4 +69,12 @@ public interface RFIDReader {
     public default boolean resumesReading() {
         return false;
     }
+
+    /**
+     * @return true if the reader is on a serial port, set with "Device" in
+     * its config, instead of the network ("IP")
+     */
+    public default boolean usesSerialPort() {
+        return false;
+    }
 }

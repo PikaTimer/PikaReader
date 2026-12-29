@@ -327,7 +327,7 @@ public class HTTPHandler {
                     return;
                 }
                 List<String> errors = BasicSettings.validate(settings, BasicSettings.read(pikaConfig), readerHandler.getReaderTypes(),
-                        RemoteSettings.isEnabled(remoteRoot()));
+                        readerHandler.getSerialReaderTypes(), RemoteSettings.isEnabled(remoteRoot()));
                 if (!errors.isEmpty()) {
                     logger.info("Settings not saved: {}", errors);
                     response.put("errors", errors);
@@ -392,6 +392,7 @@ public class HTTPHandler {
         JSONObject response = new JSONObject();
         response.put("settings", BasicSettings.read(pikaConfig));
         response.put("readerTypes", ReaderHandler.getInstance().getReaderTypes().stream().sorted().toList());
+        response.put("serialReaderTypes", ReaderHandler.getInstance().getSerialReaderTypes().stream().sorted().toList());
         response.put("powerLevels", BasicSettings.powerLevels());
         response.put("clocks", BasicSettings.CLOCKS);
         response.put("chipFormats", BasicSettings.CHIP_FORMATS);

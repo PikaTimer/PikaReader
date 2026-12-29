@@ -33,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.slf4j.Logger;
@@ -134,6 +135,7 @@ public class ReaderHandler {
 
         // Find the readers we can set up
         Set<Integer> seenIndexes = new HashSet<>();
+        Set<String> seenDevices = new HashSet<>();
         List<JSONObject> validReaders = new ArrayList<>();
         readerConfig.getJSONArray("Readers").forEach(r -> {
             JSONObject rc = (JSONObject) r; // FFS
@@ -142,10 +144,19 @@ public class ReaderHandler {
 
             if (!seenIndexes.add(index)) {
                 logger.error("RFID Reader Config Error! More than one reader uses Index {}. Each reader needs a unique Index. Ignoring the duplicate {} reader.", index, type);
-            } else if (rfidReaderFactory.containsKey(type)) {
-                validReaders.add(rc);
-            } else {
+            } else if (!rfidReaderFactory.containsKey(type)) {
                 logger.error("RFID Reader Config Error! No handler found for RFID Reader type {}", type);
+            } else if (rfidReaderFactory.get(type).usesSerialPort()) {
+                String device = rc.optString("Device", "").strip();
+                if (device.isEmpty()) {
+                    logger.error("RFID Reader Config Error! Reader {} is a {}, which needs a serial port, such as Device = \"/dev/ttyAMA4\". Ignoring it.", index, type);
+                } else if (!seenDevices.add(device)) {
+                    logger.error("RFID Reader Config Error! More than one reader uses {}. Ignoring reader {}.", device, index);
+                } else {
+                    validReaders.add(rc);
+                }
+            } else {
+                validReaders.add(rc);
             }
         });
 
@@ -314,6 +325,12 @@ public class ReaderHandler {
     /** The reader "Type"s there is a driver for, e.g. IMPINJ and ZEBRA. */
     public Set<String> getReaderTypes() {
         return Set.copyOf(rfidReaderFactory.keySet());
+    }
+
+    /** The reader "Type"s that are on a serial port ("Device", not "IP"). */
+    public Set<String> getSerialReaderTypes() {
+        return rfidReaderFactory.values().stream().filter(RFIDReader::usesSerialPort).map(RFIDReader::getType)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /**

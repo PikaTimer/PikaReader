@@ -50,7 +50,10 @@ Key = ""
 Secret = ""
 
 # Add one [[Reader.Readers]] section per reader, each with a unique Index.
-# Type is IMPINJ or ZEBRA. Everything except Index, Type and IP is optional.
+# Type is IMPINJ or ZEBRA, with the reader's IP. Or, for an RFID module on a
+# serial port (experimental): TSL, THINGMAGIC or CHAFON, with its Device
+# instead of an IP, e.g. Device = "/dev/ttyAMA4".
+# Everything except Index, Type and IP (or Device) is optional.
 # The reader profile (start_mats, finish_mats, ...) is picked in the web UI
 # and saved in .PikaReaderState.toml.
 [Reader]
@@ -74,6 +77,7 @@ IP = "192.0.2.10"
 # Port = 5084
 # Clock = "NTP"
 # Model = "FX9600"     (Zebra only)
+# Baud = 115200        (serial modules only; found automatically if not set)
 # "Antenna Config" = { 4 = "Disabled" }
 # Profiles = { finish_side_panels = { "Tag Population" = 64 } }
 "Power Level" = "High"

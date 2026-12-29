@@ -34,4 +34,4 @@
 ## v1.3+ (or whenever)
 - Bug Fixes and general cleanup
 - Migrate to Jackson for json encoding and parsing
-- Add support for UART based readers
+- UART readers: test the TSL, ThingMagic and Chafon drivers with real modules on a Pi (list in Gory Details)

@@ -104,7 +104,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                         </div>
                         <div class="card-body">
                             <div id="readers"></div>
-                            <div class="form-text">Other reader settings (TLS, port, antenna config, profile overrides) are kept as they are in the config file.</div>
+                            <div class="form-text">Other reader settings (TLS, port, antenna config, profile overrides) are kept as they are in the config file. Support for readers on a serial port (TSL, ThingMagic and Chafon modules) is experimental.</div>
                         </div>
                     </div>
 
@@ -217,6 +217,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 var type = document.createElement("select");
                 type.className = "form-select reader-type";
                 fillSelect(type, choices.readerTypes, r.Type);
+                var experimental = document.createElement("optgroup");
+                experimental.label = "Serial port (experimental)";
+                var chosen = type.value;
+                Array.from(type.options).filter(function (o) {
+                    return isSerial(o.value);
+                }).forEach(function (o) {
+                    experimental.appendChild(o);
+                });
+                if (experimental.children.length > 0) {
+                    type.appendChild(experimental);
+                    type.value = chosen;
+                }
                 row.appendChild(labeled("Type", type, "col-10 col-md-2"));
 
                 var ip = document.createElement("input");
@@ -224,8 +236,17 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 ip.className = "form-control reader-ip";
                 ip.value = r.IP || "";
                 ip.placeholder = "192.168.1.100";
-                ip.required = true;
-                row.appendChild(labeled("IP Address", ip, "col-12 col-md-3"));
+                var ipCol = labeled("IP Address", ip, "col-12 col-md-3");
+                row.appendChild(ipCol);
+
+                var device = document.createElement("input");
+                device.type = "text";
+                device.className = "form-control reader-device";
+                device.value = r.Device || "";
+                device.placeholder = "/dev/ttyAMA4";
+                device.title = "The serial port the module is connected to";
+                var deviceCol = labeled("Serial Device", device, "col-12 col-md-3");
+                row.appendChild(deviceCol);
 
                 var power = document.createElement("select");
                 power.className = "form-select reader-power";
@@ -236,7 +257,21 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 clock.className = "form-select reader-clock";
                 fillSelect(clock, choices.clocks, r.Clock);
                 clock.title = "Local: PikaReader keeps the reader's clock in step with this unit's clock. NTP: the reader keeps its own time with NTP.";
-                row.appendChild(labeled("Clock", clock, "col-4 col-md-2"));
+                var clockCol = labeled("Clock", clock, "col-4 col-md-2");
+                row.appendChild(clockCol);
+
+                // A module on a serial port has a device instead of an IP
+                // address, and no clock to set
+                function showAddress() {
+                    var serial = isSerial(type.value);
+                    ipCol.classList.toggle("d-none", serial);
+                    ip.required = !serial;
+                    deviceCol.classList.toggle("d-none", !serial);
+                    device.required = serial;
+                    clockCol.classList.toggle("invisible", serial);
+                }
+                type.onchange = showAddress;
+                showAddress();
 
                 var remove = document.createElement("button");
                 remove.type = "button";
@@ -249,6 +284,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 };
                 row.appendChild(labeled("", remove, "col-4 col-md-2"));
                 return row;
+            }
+
+            function isSerial(type) {
+                return (choices.serialReaderTypes || []).indexOf(type) >= 0;
             }
 
             // Keep at least one reader
@@ -265,7 +304,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                     max = Math.max(max, parseInt(row.dataset.index, 10) || 0);
                 });
                 var type = choices.readerTypes.indexOf("IMPINJ") >= 0 ? "IMPINJ" : choices.readerTypes[0];
-                var row = readerRow({Index: max + 1, Type: type, IP: "", "Power Level": "High", Clock: "Local"});
+                var row = readerRow({Index: max + 1, Type: type, IP: "", Device: "", "Power Level": "High", Clock: "Local"});
                 document.getElementById("readers").appendChild(row);
                 updateRemoveButtons();
                 row.querySelector(".reader-ip").focus();
@@ -396,10 +435,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 var finish = document.getElementById("finishMatsGating").value.trim();
                 var readers = [];
                 document.querySelectorAll("#readers .reader").forEach(function (row) {
+                    var type = row.querySelector(".reader-type").value;
+                    var serial = isSerial(type);
                     readers.push({
                         "Index": parseInt(row.dataset.index, 10),
-                        "Type": row.querySelector(".reader-type").value,
-                        "IP": row.querySelector(".reader-ip").value.trim(),
+                        "Type": type,
+                        "IP": serial ? "" : row.querySelector(".reader-ip").value.trim(),
+                        "Device": serial ? row.querySelector(".reader-device").value.trim() : "",
                         "Power Level": row.querySelector(".reader-power").value,
                         "Clock": row.querySelector(".reader-clock").value
                     });
