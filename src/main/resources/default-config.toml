@@ -31,10 +31,10 @@ StatusFile = ""
 # The web UI and API port.
 Port = 8080
 
+# Where tag reads are stored. PikaReader adds the read directory ("Path") on
+# the first run: ~/.PikaReader, or the -DDB=<path> setting. Reads are kept
+# until you remove them on the web UI's Settings page.
 [DB]
-# Days of tag reads to keep. PikaReader adds the read directory ("Path") on
-# the first run: ~/.PikaReader, or the -DDB=<path> setting.
-Retention = 180
 
 # Send reads and status to a PikaRelay server every 5 seconds and take
 # commands (start, rewind, change profile) from it. Can also be set on the

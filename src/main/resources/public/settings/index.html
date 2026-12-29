@@ -157,10 +157,70 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 </fieldset>
             </form>
 
+            <!-- Storage. Not a setting: shows what the reads on disk take up,
+                 and its buttons act right away. -->
+            <div class="card mb-4" id="storageCard">
+                <div class="card-header fw-bold">Storage</div>
+                <div class="card-body row g-3">
+                    <div class="col-12">
+                        <div id="storageReads">Counting the reads...</div>
+                        <div class="form-text mt-0" id="storageCounted"></div>
+                    </div>
+                    <div class="col-12 d-none" id="storageDisk">
+                        <div class="d-flex flex-wrap justify-content-between column-gap-3">
+                            <span class="fw-bold" id="storageAvailable"></span>
+                            <span class="text-body-secondary" id="storageLimit"></span>
+                        </div>
+                        <div class="progress" role="progressbar" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" id="storageBar">
+                            <div class="progress-bar" id="storageUsed"></div>
+                        </div>
+                        <div class="form-text" id="storageDetail"></div>
+                    </div>
+                    <div class="col-12 d-none" id="compactSection">
+                        <div class="fw-bold">Compact old reads</div>
+                        <div class="form-text mt-0" id="compactHelp"></div>
+                        <button type="button" class="btn btn-outline-primary mt-2" id="compactButton" onclick="compactReads()">Compact Old Reads</button>
+                    </div>
+                    <div class="col-12">
+                        <label for="removeBefore" class="form-label fw-bold">Remove reads before</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <input type="date" class="form-control w-auto" id="removeBefore" oninput="updateStorageControls()">
+                            <button type="button" class="btn btn-outline-danger" id="removeButton" onclick="askRemove(false)">Remove Reads</button>
+                            <button type="button" class="btn btn-outline-danger ms-md-auto" id="removeAllButton" onclick="askRemove(true)">Remove All Reads</button>
+                        </div>
+                        <div class="form-text" id="removeHelp"></div>
+                    </div>
+                    <div class="col-12 d-none" id="jobSection">
+                        <div id="jobText"></div>
+                        <div class="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" id="jobProgress">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" id="jobBar"></div>
+                        </div>
+                    </div>
+                    <div class="col-12" id="storageResult"></div>
+                </div>
+            </div>
+
             <div class="text-center">
                 <a href="/" class="btn btn-primary btn-lg p-2" role="button">Home</a>
                 <div><hr></div>
                 <div class="p-1 text-center" id="connectionStatus"></div>
+            </div>
+        </div>
+
+        <!-- Remove Reads Prompt -->
+        <div class="modal fade" id="removeModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="removeModalLabel" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="removeModalLabel">Remove Reads</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" id="removeModalBody"></div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-danger" data-bs-dismiss="modal" id="removeConfirm" onclick="removeReads()">Remove</button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -415,6 +475,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                 reading = r;
                 document.getElementById("readingBanner").classList.toggle("d-none", !reading);
                 document.getElementById("settingsFields").disabled = reading || loaded === null;
+                updateStorageControls();
             }
 
             function loadSettings() {
@@ -499,6 +560,222 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
                         });
             }
 
+            // ---- Storage ----
+
+            var storage = null;         // the last GET /storage
+            var storageTimer = null;
+            var jobStarted = false;     // a job was running while this page was open
+            var removeTarget = null;    // what the prompt is asking about: a date or "all"
+
+            // The counts are estimates, so don't show more digits than they're good for
+            function about(n) {
+                if (n >= 1000) {
+                    var step = Math.pow(10, Math.floor(Math.log10(n)) - 2);
+                    n = Math.round(n / step) * step;
+                }
+                return n.toLocaleString();
+            }
+
+            function count(n, one, many) {
+                return n.toLocaleString() + " " + (n === 1 ? one : many);
+            }
+
+            function size(bytes) {
+                var units = ["bytes", "KB", "MB", "GB", "TB"];
+                var i = 0;
+                while (bytes >= 1000 && i < units.length - 1) {
+                    bytes /= 1000;
+                    i++;
+                }
+                return (i === 0 || bytes >= 100 ? Math.round(bytes) : bytes.toFixed(1)) + " " + units[i];
+            }
+
+            // Keeps the last percent honest: "less than 1%", not "0%"
+            function percent(p) {
+                return p > 0 && p < 1 ? "less than 1%" : Math.floor(p) + "%";
+            }
+
+            function loadStorage() {
+                clearTimeout(storageTimer);
+                fetch(base + "/storage")
+                        .then((response) => response.json())
+                        .then(showStorage)
+                        .catch(() => {
+                            // PikaReader may be restarting
+                            storageTimer = setTimeout(loadStorage, 5000);
+                        });
+            }
+
+            function jobRunning() {
+                return storage !== null && storage.job !== undefined && storage.job.state === "running";
+            }
+
+            function showStorage(data) {
+                storage = data;
+                var e = data.estimate;
+                var counted = document.getElementById("storageCounted");
+                var reads = document.getElementById("storageReads");
+                if (e) {
+                    if (e.files === 0) {
+                        reads.textContent = "No reads are stored.";
+                    } else {
+                        var first = e.days[0].date;
+                        var last = e.days[e.days.length - 1].date;
+                        reads.innerHTML = "About <b>" + about(e.reads) + "</b> " + (e.reads === 1 ? "read" : "reads") + " in " +
+                                count(e.files, "file", "files") + " (" + size(e.bytes) + "), " +
+                                (first === last ? "from " + first : "from " + first + " to " + last) + ".";
+                    }
+                    counted.textContent = data.scanning && !jobRunning() ? "Counting again..." : "Counted at " + e.at.replace("T", " ") + ".";
+                } else {
+                    reads.textContent = data.scanning ? "Counting the reads..." : "Unable to count the reads. See the log.";
+                    counted.textContent = "";
+                }
+
+                document.getElementById("storageDisk").classList.toggle("d-none", !data.disk);
+                if (data.disk) {
+                    var d = data.disk;
+                    var used = Math.max(0, Math.min(100, 100 - d.availablePercent));
+                    document.getElementById("storageAvailable").textContent = percent(d.availablePercent) + " available";
+                    document.getElementById("storageLimit").textContent = d.limitedBy === "inodes" ?
+                            "Limited by the number of files (inodes)" : "Limited by disk space";
+                    document.getElementById("storageUsed").style.width = used + "%";
+                    document.getElementById("storageUsed").className = "progress-bar " +
+                            (d.availablePercent < 10 ? "bg-danger" : d.availablePercent < 25 ? "bg-warning" : "bg-success");
+                    document.getElementById("storageBar").setAttribute("aria-valuenow", Math.round(used));
+                    // No inode figure on Windows, and on filesystems without a limit
+                    document.getElementById("storageDetail").textContent =
+                            "Disk space: " + percent(d.spacePercent) + " free (" + size(d.freeBytes) + " of " + size(d.totalBytes) + ")" +
+                            (d.inodePercent === undefined ? "" : " · Inodes: " + percent(d.inodePercent) + " free");
+                }
+
+                document.getElementById("compactSection").classList.toggle("d-none", !data.compact.offered);
+                if (data.compact.offered) {
+                    document.getElementById("compactHelp").textContent =
+                            "Every file uses an inode, and this unit will run out of them before it runs out of disk space. " +
+                            "This combines the reads older than a day into one file per 5 minutes: " +
+                            count(data.compact.from, "file becomes ", "files become ") + data.compact.to.toLocaleString() +
+                            ". No reads are removed.";
+                }
+
+                showJob(data.job);
+                updateStorageControls();
+                if (data.scanning || jobRunning()) {
+                    storageTimer = setTimeout(loadStorage, 1000);
+                }
+            }
+
+            function showJob(job) {
+                document.getElementById("jobSection").classList.toggle("d-none", !jobRunning());
+                if (jobRunning()) {
+                    jobStarted = true;
+                    var done = job.total > 0 ? Math.round(100 * job.done / job.total) : 0;
+                    document.getElementById("jobText").textContent =
+                            (job.type === "compact" ? "Compacting old reads... " : "Removing reads... ") + done + "%";
+                    document.getElementById("jobBar").style.width = done + "%";
+                    document.getElementById("jobProgress").setAttribute("aria-valuenow", done);
+                    document.getElementById("storageResult").innerHTML = "";
+                } else if (job && jobStarted) {
+                    jobStarted = false;
+                    showStorageResult(job.state === "done" ? "success" : job.state === "stopped" ? "warning" : "danger", job.message);
+                }
+            }
+
+            function showStorageResult(kind, text) {
+                document.getElementById("storageResult").innerHTML =
+                        '<div class="alert alert-' + kind + ' mb-0" role="alert">' + escapeHtml(text) + "</div>";
+            }
+
+            // The estimated reads and files from before a date, or "all"
+            function selectReads(before) {
+                var sum = {reads: 0, files: 0, today: 0};
+                ((storage && storage.estimate && storage.estimate.days) || []).forEach(function (d) {
+                    if (before === "all" || d.date < before) {
+                        sum.reads += d.reads;
+                        sum.files += d.files;
+                        if (d.date >= storage.today) {
+                            sum.today += d.reads;
+                        }
+                    }
+                });
+                return sum;
+            }
+
+            function aboutReads(sum) {
+                return "about " + about(sum.reads) + (sum.reads === 1 ? " read" : " reads") + " (" + count(sum.files, "file", "files") + ")";
+            }
+
+            function updateStorageControls() {
+                if (storage === null) {
+                    ["compactButton", "removeButton", "removeAllButton"].forEach((id) => document.getElementById(id).disabled = true);
+                    return;
+                }
+                var busy = reading || jobRunning();
+                var before = document.getElementById("removeBefore").value;
+                document.getElementById("compactButton").disabled = busy;
+                document.getElementById("removeAllButton").disabled = busy;
+                document.getElementById("removeButton").disabled = busy || before === "";
+                var help = "Reads are kept until you remove them here.";
+                if (reading) {
+                    help = "Stop the reader to compact or remove reads.";
+                } else if (before !== "" && storage.estimate) {
+                    var sum = selectReads(before);
+                    help = sum.files === 0 ? "There are no reads from before " + before + "." :
+                            "This removes " + aboutReads(sum) + " from before " + before + ".";
+                }
+                document.getElementById("removeHelp").textContent = help;
+            }
+
+            function askRemove(all) {
+                removeTarget = all ? "all" : document.getElementById("removeBefore").value;
+                if (removeTarget === "") {
+                    return;
+                }
+                var html = all ? "<p>Remove <b>all of the reads</b> on this unit?</p>" :
+                        "<p>Remove all of the reads from before <b>" + escapeHtml(removeTarget) + "</b>?</p>";
+                var sum = selectReads(removeTarget);
+                if (storage.estimate) {
+                    html += "<p>That is " + aboutReads(sum) + ".</p>";
+                }
+                // Also if the count hasn't seen today's reads yet
+                if (all || removeTarget > storage.today) {
+                    html += '<div class="alert alert-danger" role="alert"><b>This includes today\'s reads</b>' +
+                            (sum.today > 0 ? " (about " + about(sum.today) + ")" : "") + ".</div>";
+                }
+                html += '<p class="mb-0">They can\'t be brought back, and the timing app can no longer rewind them from this unit.</p>';
+                document.getElementById("removeModalBody").innerHTML = html;
+                document.getElementById("removeConfirm").textContent = all ? "Remove All Reads" : "Remove Reads";
+                bootstrap.Modal.getOrCreateInstance(document.getElementById("removeModal")).show();
+            }
+
+            function removeReads() {
+                startStorageJob("/storage/reads/" + encodeURIComponent(removeTarget), "DELETE");
+            }
+
+            function compactReads() {
+                startStorageJob("/storage/compact", "PUT");
+            }
+
+            function startStorageJob(path, method) {
+                ["compactButton", "removeButton", "removeAllButton"].forEach((id) => document.getElementById(id).disabled = true);
+                document.getElementById("storageResult").innerHTML = "";
+                fetch(base + path, {method: method})
+                        .then((response) => response.json().then((data) => ({ok: response.ok, data: data})))
+                        .then((result) => {
+                            if (result.ok) {
+                                clearTimeout(storageTimer);
+                                jobStarted = true;
+                                showStorage(result.data);
+                            } else {
+                                showStorageResult("danger", result.data.error || "Unknown error");
+                                updateStorageControls();
+                            }
+                        })
+                        .catch((error) => {
+                            showStorageResult("danger", "Unable to reach PikaReader: " + error);
+                            updateStorageControls();
+                        });
+            }
+
             // A few common zones for the timezone box. Any zone ID works.
             ["AUTO", "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix",
                 "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC",
@@ -526,6 +803,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
             };
 
             loadSettings();
+            loadStorage();
         </script>
     </body>
 </html>

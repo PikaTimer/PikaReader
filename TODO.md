@@ -23,7 +23,7 @@
 - Validate against a live PikaRelay install (secure mode, a long outage, a multi-day rewind on a Pi)
 
 ## v1.2 Web Config
-- On-Disk Cleanup of old reads
+- Storage card: try compacting and removing reads on a Pi with a full SD card (how long it takes, and that a unit out of inodes can recover by removing reads), and removing reads on Windows
 - Basic Reader config
     - Add/remove
     - Set IP / port

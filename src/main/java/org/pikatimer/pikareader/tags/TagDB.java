@@ -21,11 +21,9 @@ import org.pikatimer.pikareader.conf.PikaConfig;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -61,8 +59,9 @@ public class TagDB {
     // All of today's reads. Guarded by synchronized (tagList): the DB thread
     // loads it while the router adds to it and HTTP threads copy it.
     private static final List<TagRead> tagList = new ArrayList<>();
-    // Serializes file writes between the DB thread and flush()
+    // Serializes file writes between the DB thread, flush() and storage's jobs
     private final Object writeLock = new Object();
+    private final TagStorage storage;
 
     // The zone the DB folders are named in: the host's own timezone, which
     // can differ from the configured Timezone that read timestamps use. Not
@@ -100,14 +99,7 @@ public class TagDB {
         // Get the config
         dbConfig = pikaConfig.getKey("DB");
 
-        // fill in any defaults that are missing
-        if (!dbConfig.has("Path") || !dbConfig.has("Retention")) {
-            if (!dbConfig.has("Path")) {
-                dbConfig.put("Path", System.getProperty("DB", System.getProperty("user.home") + "/.PikaReader"));
-            }
-            if (!dbConfig.has("Retention")) {
-                dbConfig.put("Retention", 180); // 180 days
-            }
+        if (updateConfig(dbConfig)) {
             pikaConfig.putObject("DB", dbConfig);
         }
 
@@ -119,10 +111,25 @@ public class TagDB {
             logger.error("Unable to create database directory {}", dbPath.toAbsolutePath());
         }
 
+        storage = new TagStorage(dbPath, dirZone, pikaConfig.getTimezoneId(), writeLock,
+                () -> {
+                    // Today's reads must not be loaded while they are removed
+                    awaitLoaded();
+                    flush();
+                }, this::forgetBefore);
+
         LocalDate today = LocalDate.now(dirZone);
         memoryFrom = today.atStartOfDay(dirZone).toInstant().toEpochMilli();
 
         Thread t = new Thread(() -> {
+
+            // Before any rewind: PikaReader may have stopped (power loss) in
+            // the middle of compacting an hour
+            try {
+                storage.recover();
+            } catch (IOException | RuntimeException ex) {
+                logger.error("Unable to clean up after compacting the DB at {}", dbPath.toAbsolutePath(), ex);
+            }
 
             Instant start = Instant.now();
             // Only load today's reads (the folders' timezone). Older reads
@@ -183,6 +190,33 @@ public class TagDB {
     }
 
     /**
+     * Fill in the folder if it is missing, and drop "Retention": it was never
+     * acted on, and reads are only removed when the user asks.
+     *
+     * @return true if the config has to be saved
+     */
+    static boolean updateConfig(JSONObject dbConfig) {
+        boolean changed = dbConfig.remove("Retention") != null;
+        if (!dbConfig.has("Path")) {
+            dbConfig.put("Path", System.getProperty("DB", System.getProperty("user.home") + "/.PikaReader"));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** What the reads on disk take up, and compacting or removing old ones. */
+    public TagStorage getStorage() {
+        return storage;
+    }
+
+    // The reads from before a time (epoch ms) have been removed from the disk
+    private void forgetBefore(long beforeMs) {
+        synchronized (tagList) {
+            tagList.removeIf(r -> TagFiles.epoch(r) < beforeMs);
+        }
+    }
+
+    /**
      * The reads with epochMilli in [fromMs, toMs), sorted by time. Exact
      * whatever the local time did in between (daylight saving, a changed
      * Timezone setting). Reads from the startup day on come from memory, older
@@ -193,7 +227,12 @@ public class TagDB {
      */
     public List<TagRead> getReadsBetween(long fromMs, long toMs) {
         awaitLoaded();
-        return TagFiles.between(dbPath, dirZone, memoryFrom, this::forEachInMemory, fromMs, toMs);
+        storage.readLock().lock();
+        try {
+            return TagFiles.between(dbPath, dirZone, memoryFrom, this::forEachInMemory, fromMs, toMs);
+        } finally {
+            storage.readLock().unlock();
+        }
     }
 
     /**
@@ -206,8 +245,13 @@ public class TagDB {
      */
     public List<TagRead> getRewindReads(LocalDateTime fromTime, LocalDateTime toTime) {
         awaitLoaded();
-        return TagFiles.betweenLabels(dbPath, dirZone, memoryFrom, this::forEachInMemory,
-                fromTime, toTime, pikaConfig.getTimezoneId(), System.currentTimeMillis());
+        storage.readLock().lock();
+        try {
+            return TagFiles.betweenLabels(dbPath, dirZone, memoryFrom, this::forEachInMemory,
+                    fromTime, toTime, pikaConfig.getTimezoneId(), System.currentTimeMillis());
+        } finally {
+            storage.readLock().unlock();
+        }
     }
 
     private void forEachInMemory(Consumer<TagRead> action) {
@@ -294,22 +338,12 @@ public class TagDB {
 
             // The file's directory entry has to be on disk too, and a new
             // hour directory needs its own entry in the day directory
-            syncDirectory(parent.toPath());
+            TagFiles.syncDirectory(parent.toPath());
             if (newDir) {
                 for (Path p = parent.toPath().getParent(); p != null && p.startsWith(dbPath); p = p.getParent()) {
-                    syncDirectory(p);
+                    TagFiles.syncDirectory(p);
                 }
             }
-        }
-    }
-
-    // fsync a directory. Works on Linux; some platforms can't open a
-    // directory for reading, which only costs the extra durability there.
-    private static void syncDirectory(Path dir) {
-        try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
-            channel.force(true);
-        } catch (IOException ex) {
-            logger.trace("Unable to sync directory {}", dir, ex);
         }
     }
 
