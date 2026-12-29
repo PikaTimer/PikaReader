@@ -119,7 +119,7 @@ class TomlJsonTest {
         newReader.put("Index", 3);
         newReader.put("Type", "IMPINJ");
         reader.getJSONArray("Readers").put(newReader);
-        json.put("DB", new JSONObject().put("Path", "/tmp/db").put("Retention", 180));
+        json.put("DB", new JSONObject().put("Path", "/tmp/db").put("Version", 2));
 
         TomlJson.merge(doc, json);
         String out = write(doc);
@@ -160,11 +160,14 @@ class TomlJsonTest {
             assertEquals(1, first.getInt("Index"));
             assertEquals("IMPINJ", first.getString("Type"));
             assertEquals(8080, json.getJSONObject("Web").getInt("Port"));
-            assertEquals(180, json.getJSONObject("DB").getInt("Retention"));
+            // Reads are only removed by the user, so there is no such setting
+            assertFalse(json.getJSONObject("DB").has("Retention"));
 
             // A save keeps the template's comments
+            json.getJSONObject("DB").put("Path", "/tmp/db");
             TomlJson.merge(doc, json.put("UnitID", "pr4-01"));
             String out = write(doc);
+            assertTrue(out.contains("Settings page.\n[DB]\nPath = \"/tmp/db\"\n"), out);
             assertTrue(out.contains("# The name this unit reports"), out);
             assertTrue(out.contains("UnitID = \"pr4-01\""), out);
         }

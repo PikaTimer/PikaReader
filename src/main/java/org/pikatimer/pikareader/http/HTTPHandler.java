@@ -30,6 +30,7 @@ import org.pikatimer.pikareader.tags.ReadFilterSettings;
 import org.pikatimer.pikareader.tags.TagDB;
 import org.pikatimer.pikareader.tags.TagRead;
 import org.pikatimer.pikareader.tags.TagReadRouter;
+import org.pikatimer.pikareader.tags.TagStorage;
 import org.pikatimer.pikareader.util.DebugLogHolder;
 import io.javalin.Javalin;
 import io.javalin.http.ContentType;
@@ -43,10 +44,12 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -373,6 +376,39 @@ public class HTTPHandler {
                 ctx.json(response.toString());
             });
 
+            // What the reads on disk take up, for the Settings page, and how
+            // a compact or remove job is getting on
+            javalinApp.get("/storage", ctx -> {
+                ctx.json(storageResponse().toString());
+            });
+
+            // Combine the reads older than a day into one file per 5 minutes.
+            // Only when the filesystem will run out of inodes before space.
+            javalinApp.put("/storage/compact", ctx -> {
+                logger.info("HTTPD Request: PUT /storage/compact");
+                startStorageJob(ctx, () -> TagDB.getInstance().getStorage().startCompact(ReaderHandler.getInstance()::isReading));
+            });
+
+            // Remove the reads from before a date (YYYY-MM-DD in the
+            // configured Timezone), or "all" of them
+            javalinApp.delete("/storage/reads/{before}", ctx -> {
+                String before = ctx.pathParam("before");
+                logger.info("HTTPD Request: DELETE /storage/reads/{}", before);
+                TagStorage storage = TagDB.getInstance().getStorage();
+                if (before.equals("all")) {
+                    startStorageJob(ctx, () -> storage.startRemoveAll(ReaderHandler.getInstance()::isReading));
+                    return;
+                }
+                LocalDate date;
+                try {
+                    date = LocalDate.parse(before, DateTimeFormatter.ofPattern("uuuu-MM-dd").withResolverStyle(ResolverStyle.STRICT));
+                } catch (DateTimeParseException ex) {
+                    ctx.status(400).json(new JSONObject().put("error", "Use a date such as 2026-11-24, or all").toString());
+                    return;
+                }
+                startStorageJob(ctx, () -> storage.startRemoveBefore(date, ReaderHandler.getInstance()::isReading));
+            });
+
             // TODO: Status ws for folks who don't care about the reads
             
             // Start the javalin server
@@ -403,6 +439,22 @@ public class HTTPHandler {
         response.put("remote", RemoteSettings.read(pikaConfig));
         response.put("remoteStatus", RelayClient.getInstance().statusJSON());
         return response;
+    }
+
+    private static JSONObject storageResponse() {
+        return TagDB.getInstance().getStorage().status()
+                .put("reading", ReaderHandler.getInstance().isReading());
+    }
+
+    /** Start a job and answer 202 with its progress, or 409 with the reason it can't start. */
+    private static void startStorageJob(Context ctx, Runnable start) {
+        try {
+            start.run();
+            ctx.status(202).json(storageResponse().toString());
+        } catch (IllegalStateException ex) {
+            logger.info("Storage job not started: {}", ex.getMessage());
+            ctx.status(409).json(new JSONObject().put("error", ex.getMessage()).toString());
+        }
     }
 
     /** The config's [Remote] section, as a root object for RemoteSettings. */

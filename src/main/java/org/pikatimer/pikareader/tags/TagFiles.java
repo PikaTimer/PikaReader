@@ -17,8 +17,10 @@
 package org.pikatimer.pikareader.tags;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -36,7 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Finding stored reads for a rewind.
+ * Finding stored reads for a rewind, and the DB's folders.
  *
  * The DB folders (yyyy/MM/dd/HH) are named in the system timezone at the time
  * each file was written, while a read's timestamp label is in the configured
@@ -87,6 +89,14 @@ final class TagFiles {
     }
 
     /**
+     * An hour folder and the span of real time (epoch ms, end exclusive) its
+     * files were written in.
+     */
+    record HourDir(Path path, long start, long end) {
+
+    }
+
+    /**
      * The hour folders, oldest first, that may hold reads taken in
      * [fromMs, toMs], with MARGIN_MS either side. Only folders that exist are
      * listed, so an open-ended range costs no more than the data on disk.
@@ -94,7 +104,17 @@ final class TagFiles {
     static List<Path> hourDirs(Path db, ZoneId dirZone, long fromMs, long toMs) {
         long lo = fromMs - MARGIN_MS;
         long hi = toMs > Long.MAX_VALUE - MARGIN_MS ? Long.MAX_VALUE : toMs + MARGIN_MS;
-        List<Path> out = new ArrayList<>();
+        return hours(db, dirZone, lo, hi).stream().map(HourDir::path).toList();
+    }
+
+    /** Every hour folder, oldest first. */
+    static List<HourDir> allHours(Path db, ZoneId dirZone) {
+        return hours(db, dirZone, Long.MIN_VALUE, Long.MAX_VALUE);
+    }
+
+    /** The hour folders, oldest first, whose span overlaps lo to hi. */
+    private static List<HourDir> hours(Path db, ZoneId dirZone, long lo, long hi) {
+        List<HourDir> out = new ArrayList<>();
         for (Path y : subDirs(db, YEAR)) {
             int year = Integer.parseInt(y.getFileName().toString());
             if (!overlaps(dayStart(LocalDate.of(year, 1, 1), dirZone), dayStart(LocalDate.of(year + 1, 1, 1), dirZone), lo, hi)) {
@@ -130,7 +150,7 @@ final class TagFiles {
                         long start = ZonedDateTime.ofLocal(local, dirZone, null).withEarlierOffsetAtOverlap().toInstant().toEpochMilli();
                         long end = ZonedDateTime.ofLocal(local.plusHours(1), dirZone, null).withLaterOffsetAtOverlap().toInstant().toEpochMilli();
                         if (overlaps(start, end, lo, hi)) {
-                            out.add(h);
+                            out.add(new HourDir(h, start, end));
                         }
                     }
                 }
@@ -157,6 +177,20 @@ final class TagFiles {
         } catch (IOException ex) {
             logger.error("Error reading DB at {}", dir.toAbsolutePath(), ex);
             return List.of();
+        }
+    }
+
+    /**
+     * fsync a directory, so the files created, renamed or deleted in it stay
+     * that way if the power is pulled. Works on Linux; some platforms can't
+     * open a directory for reading, which only costs the extra durability
+     * there.
+     */
+    static void syncDirectory(Path dir) {
+        try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException ex) {
+            logger.trace("Unable to sync directory {}", dir, ex);
         }
     }
 

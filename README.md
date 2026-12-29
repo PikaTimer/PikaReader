@@ -59,7 +59,7 @@ You can use the web based UI to start or Stop the reader or create a "trigger" t
 HTTP paths for basic system status and information
 - `/` -- Basic System information and web UI for control of PikaReader 
 - `/antennaStatus` -- Show the current antenna port stats
-- `/settings` -- Change the basic settings and the list of readers (see below)
+- `/settings` -- Change the basic settings and the list of readers, and compact or remove the stored reads (see below)
 
 REST api paths:
 - `/start` -- Start the reader
@@ -79,6 +79,9 @@ REST api paths:
 - `/config` -- the basic settings the Settings page edits, and the choices for each one
 - `PUT /config` -- save the basic settings (a JSON body like the `settings` from `/config`). Returns `400` with a list of `errors` for a bad setting and `409` while the readers are reading. The changes take effect when PikaReader restarts.
 - `PUT /config/remote` -- save the PikaRelay settings (`{"Enabled": true, "URL": "...", "Key": "...", "Secret": "..."}`; a blank `Secret` keeps the saved one). Allowed while reading, and takes effect right away. Returns `400` with a list of `errors` for a bad setting.
+- `/storage` -- the estimated number of stored reads (in total and for each day), how much room is left, and the progress of a compact or remove job
+- `PUT /storage/compact` -- combine the reads older than a day into one file per 5 minutes (see [Storage](#storage)). Returns `202` once it has started, and `409` while the readers are reading, while another job is running, or if inodes aren't what limits the storage.
+- `DELETE /storage/reads/<date>` -- permanently remove the reads from before a date (YYYY-MM-DD, in the unit's Timezone). `DELETE /storage/reads/all` removes every read, including today's. There is no confirmation here, unlike on the Settings page. Returns `202` once it has started, `400` for a bad date, and `409` while the readers are reading or another job is running.
 
 Websocket (ws://)
 - `/status` -- sends a message once a second with the current reader status
@@ -127,6 +130,16 @@ The profile also picks the read filter: how the raw reads of each tag are boiled
 A window opens on a tag's first read and closes when its time is up. While the tag stays in view the windows follow back to back, so a tag standing on the mats is sent exactly once per window (60 reads a minute on Start Mats, 30 on Finish Mats, 20 on Start Panels). Once a whole window passes without a read, the tag's next read opens a new window. `Gating Style` sets what counts as one tag: `READER` (default) is the chip on each reader, `BOX` the chip on all readers together, and `ANTENNA` the chip on each reader antenna.
 
 For the gory details (what each profile sets on the Impinj and Zebra readers, how sessions are assigned, the profile settings in the config file and per-reader overrides, plus the setup and config options for each Impinj and Zebra / Motorola FX reader), see [Gory Details](Gory%20Details.md).
+
+## Storage
+Reads are kept until you remove them. PikaReader never removes any on its own. (The old `Retention` setting never did anything, and is dropped from the config file on the next start.)
+
+The Storage card on the Settings page shows about how many reads are stored and how much room is left. While reading, PikaReader writes a small file every 5 seconds, so a Linux filesystem such as ext4 can run out of inodes (each file uses one) with most of its space still free. The card shows whichever will run out first. On Windows, and on filesystems without a fixed number of inodes, only the disk space counts.
+
+- **Compact Old Reads** combines the reads older than a day into one file per 5 minutes. No reads are removed, and rewinds work as before. It is offered when inodes are what limits the storage. The power can be pulled while it runs; PikaReader tidies up on the next start.
+- **Remove Reads** permanently removes the reads from before a date, and **Remove All Reads** removes everything, including today's. Both ask you to confirm first.
+
+Both only run while the readers are stopped. If the readers start reading in the meantime, the job stops and can be run again later.
 
 ## Logging
 Logs are written to `pikareader.log` in the system temp directory. Use `-DPIKAREADER_LOG=/path/to/file.log` to change the output file name and location.
