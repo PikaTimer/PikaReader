@@ -107,9 +107,13 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.6.0</version>
                 <configuration>
+                    <!-- Test classes run side by side, each JVM with its own files -->
+                    <forkCount>4</forkCount>
                     <systemPropertyVariables>
                         <!-- Keep test runs out of the real log (and its rotation) -->
-                        <PIKAREADER_LOG>${project.build.directory}/test-pikareader.log</PIKAREADER_LOG>
+                        <PIKAREADER_LOG>${project.build.directory}/test-pikareader-${surefire.forkNumber}.log</PIKAREADER_LOG>
+                        <!-- And keep them away from the real config and state files -->
+                        <CONFIG>${project.build.directory}/test-config-${surefire.forkNumber}/PikaReader.toml</CONFIG>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

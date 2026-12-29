@@ -15,6 +15,7 @@ This allows for remote and offline readers for on-course splits or remote starti
 * Support for Impinj Speedway R420 (via the Octane 6.x SDK)
 * EXPERIMENTAL support for the R220 and R700/R720 readers (via the Octane 6.x SDK), with optional LLRP over TLS.
 * EXPERIMENTAL Support for Zebra / Motorola FX7400, FX7500, FX9500, FX9600 and FXR90 readers (via LLRP).
+* EXPERIMENTAL support for UART (serial port) reader modules: TSL 3113, 3115, 3117, 3119, 3417 and 3419, ThingMagic M6e and M7e, and Chafon CF-E710, CF-E714 and CF-E718. No vendor SDK or native library is needed. See [Gory Details](Gory%20Details.md#uart-serial-reader-modules).
 * Multiple readers (of any supported type) at the same time.
 * Ability to store and "rewind" tag reads for later retrieval by the timing application.
 * Live streaming of tag reads via a websocket to a timing application or the [PikaDownloader](https://github.com/PikaTimer/PikaDownloader/) app.
@@ -32,7 +33,6 @@ This allows for remote and offline readers for on-course splits or remote starti
 
 ## Planned 
 * Integration with PikaTimer application 
-* Support for UART based readers (TSL and ThingMagic/Jadak )
 * Web Based configuration tool
 
 ## Screen Snapshots

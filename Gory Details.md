@@ -161,3 +161,83 @@ Model = "FX9600"
 After adding the ROSpec, PikaReader reads it back from the reader and logs any setting that differs, and whether the reader kept the Zebra custom settings. `/profile` shows each reader's link, A/B flip method and any warnings.
 
 If the network connection to a reader drops, PikaReader reconnects automatically and puts the reader back into read mode if it was reading.
+
+## UART (Serial) Reader Modules
+**EXPERIMENTAL.** These drivers were written from the vendors' documents and tested against simulated modules, not against real ones. Test yours with your own module, antennas and tags before using it at a race. [What still needs testing](#what-still-needs-testing) lists what to look at.
+
+| `Type` | Modules | Tries these speeds first |
+|---|---|---|
+| `TSL` | 3113, 3115, 3117, 3119, 3417, 3419 | 921600 |
+| `THINGMAGIC` | M6e, M6e-i, M6e Micro, M6e Nano, M7e Pico, Deka, Hecto, Mega and Tera | 115200 |
+| `CHAFON` | CF-E710, CF-E714 and CF-E718. Others that speak the same protocol (UHFReader288), such as the MU914, may work | 115200, then 57600 |
+
+PikaReader talks to the module directly, with no vendor SDK or native library. It sets up the serial port with the operating system's `stty` command, so it runs on Linux and macOS, but not on Windows.
+
+A serial reader has a `Device` instead of an `IP`. The user running PikaReader needs permission to use the device (on Raspberry Pi OS, be in the `dialout` group). Two readers can't share a device.
+
+```toml
+[[Reader.Readers]]
+Index = 1
+Type = "TSL"
+Device = "/dev/ttyAMA4"
+"Power Level" = "High"
+Baud = 921600
+"Antenna Config" = { 4 = "Disabled" }
+
+[Reader.Readers.Profiles.finish_mats]
+"Reader Mode" = 241
+```
+
+- `Power Level`: `Low`, `Medium`, `High` (default) or `Max` (the same levels as the Impinj readers), or a number in dBm. It is limited to what the module allows. Can also be set per profile.
+- `Baud`: optional. Without it, PikaReader finds the module's speed by trying. Set it to use that speed only, and to keep PikaReader from changing it (below).
+- `Module Region`: `THINGMAGIC` only, see below.
+- `Antenna Config`: mark a port `Disabled` to turn it off.
+- `Profiles`: per-profile overrides (see [Reader Profiles](#reader-profiles)): `Reader Mode` (a mode number; the known ones are in `reader-profiles.json`), `Session`, `Tag Population` and `Power Level`.
+
+There is no `Clock` setting. Reads are stamped with the time they arrive at the computer running PikaReader.
+
+### Raspberry Pi setup
+For the two reader connectors on the [PikaReader4Pi](https://github.com/PikaTimer/PikaReader4Pi) HAT, add these lines to `/boot/firmware/config.txt` and reboot. The device names depend on the Pi:
+
+| Connector | Pi 4 | Pi 5 (expected, not tested) | EN line, high at boot |
+|---|---|---|---|
+| J8 (GPIO 8 and 9) | `dtoverlay=uart4`, `/dev/ttyAMA4` | `dtoverlay=uart3-pi5`, `/dev/ttyAMA3` | `gpio=5=op,dh` |
+| J7 (GPIO 12 and 13) | `dtoverlay=uart5`, `/dev/ttyAMA5` | `dtoverlay=uart4-pi5`, `/dev/ttyAMA4` | `gpio=6=op,dh` |
+
+- **CF-E714 and M7e wiring**: leave the HAT's EN wire off. The vendors' documents show the enable pin (EN on the CF-E714, RUN on the M7e) pulled up to 5 V inside the module, which is more than a Pi's GPIO pins can take. Left open, the module runs. (Checked for the M7e Hecto, Mega and Tera, not for the Pico and Deka.)
+- **USB serial adapters** work too. Use the name in `/dev/serial/by-id/`, which doesn't change between boots. If PikaReader is started directly by systemd, unplugging the adapter can stop PikaReader, because Linux then sends it a hangup signal. The HAT's connectors don't have this problem.
+
+### Region
+- **TSL and Chafon**: PikaReader uses the region set in the module and never changes it. Set it with the vendor's software.
+- **ThingMagic**: a module without a saved region needs one each time it is turned on. PikaReader uses the first of these that is set:
+    1. `"Module Region"` for the reader, such as `"AU"`. The names are ThingMagic's: `NA`, `NA2`, `NA3`, `EU3`, `EU4`, `AU`, `NZ`, `JP`, `KR2` and so on. A name it doesn't know, or that the module rejects, is an error, and the module doesn't read.
+    2. The region saved in the module.
+    3. `Region` in the `[Reader]` section: `fcc` (sets `NA`), `etsi_lb` (`EU3`) or `etsi_hb` (`EU4`). The others cover more than one country's rules, so they need a `"Module Region"`. So does an M6e Nano in North America, probably: ThingMagic's documents give it `NA2`, not `NA`.
+
+  With none of them, the reader connects but doesn't transmit, and the log says why.
+
+### Antenna status
+Each port shows `Connected`, `Disconnected`, `Disabled`, or `Unknown` until there is something to go by. A tag read on a port makes it `Connected`.
+
+| | While idle | While reading |
+|---|---|---|
+| `THINGMAGIC` | the module's antenna detection, every 5 s (M6e) or 30 s (M7e) | sent by the module along with the reads |
+| `CHAFON` | the return loss of each port, every 30 s | the module reports a port without an antenna when it is that port's turn |
+| `TSL` | a short, low power inventory on each port, every 30 s | a port whose inventory fails |
+
+- TSL modules, Chafon modules and the M7e have to transmit to check an antenna, so they do it less often.
+- The M6e family measures DC resistance, so it shows an antenna without a DC path to ground as `Disconnected`. PikaReader still reads on ports that show as `Disconnected`, unless the module refuses to.
+- A TSL module stops when a port has no antenna. PikaReader then leaves that port out and tries it again every 30 s, which interrupts reading for a moment. `Disable` the ports you don't use.
+
+### What PikaReader changes in the module
+Settings are sent on every connect and not saved in the module, except for two on the Chafon modules that can only be saved: a module that was set to read by itself is set back to answering commands, and one at 57600 baud or less is set to 115200 (not if `Baud` is set). Both are logged. ThingMagic modules are raised to 921600 baud until they are turned off (also not if `Baud` is set).
+
+If a module stops answering, PikaReader reconnects every 5 s and goes back to reading if it was reading. If it gets too hot, reading pauses for 30 s at a time.
+
+### What still needs testing
+Start at `Low` power, and never transmit into a port without an antenna at higher power: ThingMagic warns that this can damage the module.
+
+- All: the connection at full speed on the Pi, unplugging and replugging each antenna (idle and while reading), the module's temperature at full power, and the number of reads per tag.
+- TSL: that one module can cycle through its antennas by itself (the log says if PikaReader has to start each one instead), and what it does when an antenna is missing.
+- ThingMagic M7e: whether antenna detection works. ThingMagic's documents disagree.
+- Chafon: the RSSI. The manual doesn't give its unit, so the values are only good for comparing reads. Finish and split panel profiles look for a drop of 6 dB from the peak, which assumes that one step is 1 dB.

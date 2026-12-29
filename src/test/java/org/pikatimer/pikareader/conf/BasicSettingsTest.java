@@ -211,4 +211,69 @@ class BasicSettingsTest {
             assertEquals(List.of(), errors(s -> s.put("Timezone", tz)), tz);
         }
     }
+
+    /*
+     * Readers on a serial port
+     */
+    private static final Set<String> ALL_TYPES = Set.of("IMPINJ", "ZEBRA", "TSL", "CHAFON");
+    private static final Set<String> SERIAL_TYPES = Set.of("TSL", "CHAFON");
+
+    /** As the settings page sends it: the address that doesn't apply is blank. */
+    private static JSONObject serial(int index, String type, String device) {
+        return new JSONObject().put("Index", index).put("Type", type).put("IP", "").put("Device", device)
+                .put("Power Level", "High").put("Clock", "Local");
+    }
+
+    private static List<String> serialErrors(JSONObject... added) {
+        JSONObject root = config();
+        JSONObject s = edited(root, in -> List.of(added).forEach(in.getJSONArray("Readers")::put));
+        return BasicSettings.validate(s, BasicSettings.read(root), ALL_TYPES, SERIAL_TYPES, false);
+    }
+
+    @Test
+    void acceptsNetworkAndSerialReadersTogether() {
+        assertEquals(List.of(), serialErrors(serial(3, "TSL", "/dev/ttyAMA4"), serial(4, "CHAFON", "/dev/ttyAMA5")));
+        assertEquals(List.of(), serialErrors(serial(3, "TSL", "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0")));
+    }
+
+    @Test
+    void rejectsBadSerialDevices() {
+        for (String bad : List.of("", " ", "ttyAMA4", "/etc/passwd", "/dev/../etc/passwd", "/dev/tty AMA4", "/dev/", "/dev/ttyAMA4;reboot",
+                "192.168.1.5")) {
+            assertEquals(1, serialErrors(serial(3, "TSL", bad)).size(), "'" + bad + "'");
+        }
+        assertEquals(1, serialErrors(serial(3, "TSL", "/dev/ttyAMA4"), serial(4, "CHAFON", "/dev/ttyAMA4")).size(), "one port, two readers");
+        assertEquals(1, serialErrors(serial(3, "ZEBRA", "/dev/ttyAMA4")).size(), "a network reader needs an IP");
+    }
+
+    @Test
+    void savesASerialReaderWithoutAnIpOrClock() {
+        JSONObject root = config();
+        JSONObject s = edited(root, in -> in.getJSONArray("Readers").put(serial(3, "TSL", " /dev/ttyAMA4 ")));
+        BasicSettings.apply(root, s);
+        JSONArray readers = root.getJSONObject("Reader").getJSONArray("Readers");
+        assertEquals(3, readers.length());
+        JSONObject added = readers.getJSONObject(2);
+        assertEquals("/dev/ttyAMA4", added.getString("Device"));
+        assertFalse(added.has("IP"));
+        assertFalse(added.has("Clock"));
+        assertFalse(readers.getJSONObject(0).has("Device"), "network readers don't get one");
+    }
+
+    @Test
+    void changingTheTypeSwapsTheAddress() {
+        JSONObject root = config();
+        BasicSettings.apply(root, edited(root, in -> in.getJSONArray("Readers").getJSONObject(0)
+                .put("Type", "TSL").put("IP", "").put("Device", "/dev/ttyAMA4")));
+        JSONObject reader = root.getJSONObject("Reader").getJSONArray("Readers").getJSONObject(0);
+        assertEquals("/dev/ttyAMA4", reader.getString("Device"));
+        assertFalse(reader.has("IP"));
+        assertTrue(reader.has("Profiles"), "the advanced settings stay");
+
+        BasicSettings.apply(root, edited(root, in -> in.getJSONArray("Readers").getJSONObject(0)
+                .put("Type", "ZEBRA").put("IP", "10.0.0.9").put("Device", "")));
+        reader = root.getJSONObject("Reader").getJSONArray("Readers").getJSONObject(0);
+        assertEquals("10.0.0.9", reader.getString("IP"));
+        assertFalse(reader.has("Device"));
+    }
 }

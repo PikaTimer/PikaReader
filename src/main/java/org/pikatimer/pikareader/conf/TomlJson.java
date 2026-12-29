@@ -56,7 +56,7 @@ import org.json.JSONObject;
 final class TomlJson {
 
     /** Keys that read best at the top of a new table. */
-    private static final List<String> FIRST_KEYS = List.of("Version", "Index", "Type", "IP");
+    private static final List<String> FIRST_KEYS = List.of("Version", "Index", "Type", "IP", "Device");
 
     /** The order new keys are added in: FIRST_KEYS, then alphabetical. */
     private static final Comparator<String> NEW_KEY_ORDER = Comparator

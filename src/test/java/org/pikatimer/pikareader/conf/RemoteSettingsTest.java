@@ -109,8 +109,8 @@ class RemoteSettingsTest {
                 """)));
         JSONObject s = BasicSettings.read(root);
         s.put("UnitID", "pr4~01");
-        assertEquals(List.of(), BasicSettings.validate(s, BasicSettings.read(root), Set.of("IMPINJ"), false));
-        assertEquals(List.of(RemoteSettings.RELAY_ID_RULE), BasicSettings.validate(s, BasicSettings.read(root), Set.of("IMPINJ"), true));
+        assertEquals(List.of(), BasicSettings.validate(s, BasicSettings.read(root), Set.of("IMPINJ"), Set.of(), false));
+        assertEquals(List.of(RemoteSettings.RELAY_ID_RULE), BasicSettings.validate(s, BasicSettings.read(root), Set.of("IMPINJ"), Set.of(), true));
     }
 
     @Test

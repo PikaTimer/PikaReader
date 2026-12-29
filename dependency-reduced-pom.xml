@@ -34,8 +34,10 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.6.0</version>
         <configuration>
+          <forkCount>4</forkCount>
           <systemPropertyVariables>
-            <PIKAREADER_LOG>${project.build.directory}/test-pikareader.log</PIKAREADER_LOG>
+            <PIKAREADER_LOG>${project.build.directory}/test-pikareader-${surefire.forkNumber}.log</PIKAREADER_LOG>
+            <CONFIG>${project.build.directory}/test-config-${surefire.forkNumber}/PikaReader.toml</CONFIG>
           </systemPropertyVariables>
         </configuration>
       </plugin>
